@@ -1,0 +1,36 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.stevejc.earshot"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.stevejc.earshot"
+        minSdk 33          // Android 13+: the newer Bluetooth GATT callbacks
+        targetSdk 35
+        versionCode 1
+        versionName "0.1"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        // Permissions are checked at runtime; see the MissingPermission suppressions.
+        abortOnError false
+    }
+}
+
+// No libraries: everything uses the Android platform directly.
+dependencies {
+}

@@ -1,0 +1,20 @@
+# docker-compose.yml for the Earshot receiver
+# Published on loopback only; a reverse proxy (e.g. Caddy) terminates HTTPS and forwards to it.
+services:
+  receiver:
+    build: .
+    restart: unless-stopped
+    env_file: .env            # EARSHOT_TOKEN=... (chmod 600, kept out of git)
+    ports:
+      - "127.0.0.1:8202:8000"
+    volumes:
+      - ./data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    cpus: 1.0

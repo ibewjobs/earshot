@@ -1,0 +1,1 @@
+package android.bluetooth; public class BluetoothGattCharacteristic { public static final int WRITE_TYPE_DEFAULT=2; public java.util.UUID getUuid(){return null;} public BluetoothGattDescriptor getDescriptor(java.util.UUID u){return null;} }

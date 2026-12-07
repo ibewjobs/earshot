@@ -1,0 +1,21 @@
+package com.stevejc.earshot;
+
+/** Live state the service publishes and the screen reads. Fields are volatile; no locking needed. */
+public final class Status {
+
+    private Status() {}
+
+    public static volatile boolean serviceRunning = false;
+    public static volatile String source = "idle";          // pendant, phone, none, idle
+    public static volatile String pendantState = "not set up";
+    public static volatile int pendantBattery = -1;
+    public static volatile int pendantCodec = -1;
+    public static volatile long pendantFrames = 0;
+    public static volatile long pendantLost = 0;
+    public static volatile boolean micAllowed = false;      // false after a reboot until you tap the prompt
+    public static volatile int queuedFiles = 0;
+    public static volatile long queuedBytes = 0;
+    public static volatile long lastUploadMillis = 0;
+    public static volatile String lastUploadResult = "";
+    public static volatile String lastError = "";
+}

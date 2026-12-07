@@ -1,0 +1,28 @@
+# Builds the APK on GitHub's servers, so you don't need Android Studio.
+# Each push runs the audio tests and produces an
+# "earshot-apk" download under the run's Artifacts.
+name: build
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Core logic tests
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          tools/pure-java-tests/run.sh "$RUNNER_TEMP/tests"
+      - name: Build APK
+        run: ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: earshot-apk
+          path: app/build/outputs/apk/debug/app-debug.apk

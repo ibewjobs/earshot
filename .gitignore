@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+server/.env
+server/data/
+
+# Personal notes, kept out of the public repo
+server/INSTALL.local.md
+*.local.md
