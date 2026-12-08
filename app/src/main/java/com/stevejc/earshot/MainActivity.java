@@ -12,6 +12,7 @@ import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -23,6 +24,7 @@ import android.provider.Settings;
 import android.text.InputType;
 import android.text.format.DateUtils;
 import android.view.View;
+import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -146,6 +148,15 @@ public final class MainActivity extends Activity {
         int pad = dp(16);
         col.setPadding(pad, pad, pad, pad);
 
+        // The theme has no action bar (Android 15 draws apps edge-to-edge, and the
+        // framework bar covered the top of this column), so the title lives here.
+        TextView title = new TextView(this);
+        title.setText("Earshot");
+        title.setTextSize(28);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setPadding(0, 0, 0, dp(12));
+        col.addView(title);
+
         status = new TextView(this);
         status.setTypeface(Typeface.MONOSPACE);
         status.setTextSize(13);
@@ -206,6 +217,13 @@ public final class MainActivity extends Activity {
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(col);
+        // Keep content clear of the status bar, navigation bar, camera cutout and keyboard.
+        scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsets.CONSUMED;
+        });
         return scroll;
     }
 
@@ -317,6 +335,10 @@ public final class MainActivity extends Activity {
     private LinearLayout row(View a, View b) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = dp(12);   // gap above Start/Stop and Save/Test server
+        r.setLayoutParams(rowLp);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
         r.addView(a, lp);
         r.addView(b, new LinearLayout.LayoutParams(lp));
