@@ -14,9 +14,34 @@ android {
         versionName "0.1"
     }
 
+    // A fixed signing key, so a new build installs over the old one and keeps its
+    // settings. Read from the environment (CI, from GitHub secrets) or from a
+    // gitignored keystore.properties in the project root (local builds). Without
+    // either, builds fall back to the machine's own debug key.
+    def keyProps = new Properties()
+    def keyPropsFile = rootProject.file("keystore.properties")
+    if (keyPropsFile.exists()) keyPropsFile.withInputStream { keyProps.load(it) }
+    def keySetting = { String name -> System.getenv(name) ?: keyProps.getProperty(name) }
+    def keystorePath = keySetting("EARSHOT_KEYSTORE")
+
+    signingConfigs {
+        if (keystorePath) {
+            fixed {
+                storeFile file(keystorePath)
+                storePassword keySetting("EARSHOT_KEYSTORE_PASSWORD")
+                keyAlias keySetting("EARSHOT_KEY_ALIAS") ?: "earshot"
+                keyPassword keySetting("EARSHOT_KEYSTORE_PASSWORD")   // PKCS12: same as the store's
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (keystorePath) signingConfig signingConfigs.fixed
+        }
         release {
             minifyEnabled false
+            if (keystorePath) signingConfig signingConfigs.fixed
         }
     }
 

@@ -20,8 +20,24 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           tools/pure-java-tests/run.sh "$RUNNER_TEMP/tests"
+      - name: Signing key
+        # Optional: without these secrets (e.g. in a fork) the APK gets the runner's debug key.
+        env:
+          KEYSTORE_B64: ${{ secrets.EARSHOT_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/earshot.p12"
+            echo "EARSHOT_KEYSTORE=$RUNNER_TEMP/earshot.p12" >> "$GITHUB_ENV"
+          else
+            echo "No signing secret; using the runner's debug key."
+          fi
       - name: Build APK
+        env:
+          EARSHOT_KEYSTORE_PASSWORD: ${{ secrets.EARSHOT_KEYSTORE_PASSWORD }}
         run: ./gradlew --no-daemon assembleDebug
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/earshot.p12"
       - uses: actions/upload-artifact@v4
         with:
           name: earshot-apk

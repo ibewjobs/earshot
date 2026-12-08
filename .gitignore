@@ -9,3 +9,9 @@ server/data/
 # Personal notes, kept out of the public repo
 server/INSTALL.local.md
 *.local.md
+
+# Signing key and its password: never commit
+keystore.properties
+*.p12
+*.jks
+*.keystore
