@@ -15,6 +15,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          cache: gradle
       - name: Core logic tests
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
