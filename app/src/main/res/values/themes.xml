@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The platform has no public DayNight.NoActionBar theme, so turn the bar off here.
+         MainActivity draws its own title and pads for the system bars (Android 15 edge-to-edge). -->
+    <style name="Theme.Earshot" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>
