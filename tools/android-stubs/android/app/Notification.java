@@ -7,4 +7,4 @@ public class Notification { public static final int FOREGROUND_SERVICE_IMMEDIATE
   public Builder setContentText(CharSequence t){return this;} public Builder setOngoing(boolean b){return this;}
   public Builder setOnlyAlertOnce(boolean b){return this;} public Builder setContentIntent(PendingIntent p){return this;}
   public Builder setForegroundServiceBehavior(int b){return this;} public Builder setStyle(Style s){return this;}
-  public Builder setAutoCancel(boolean b){return this;} public Notification build(){return null;} } }
+  public Builder setAutoCancel(boolean b){return this;} public Builder setGroup(String g){return this;} public Notification build(){return null;} } }

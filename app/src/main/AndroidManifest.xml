@@ -43,6 +43,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:label="Earshot settings"
+            android:parentActivityName=".MainActivity" />
+
         <service
             android:name=".RecorderService"
             android:exported="false"

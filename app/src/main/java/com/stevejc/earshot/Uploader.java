@@ -71,6 +71,7 @@ public final class Uploader {
                     if (!running) break;
                     String err = upload(f);
                     refreshQueueStatus();
+                    Status.uploadBlockedBy = err == null ? "" : err;
                     if (err != null) {
                         Status.lastUploadResult = "failed: " + err;
                         allOk = false;
@@ -85,6 +86,7 @@ public final class Uploader {
                 }
             } else if (store.pending().length > 0) {
                 Status.lastUploadResult = "waiting: " + why;
+                Status.uploadBlockedBy = why;
             }
             synchronized (lock) {
                 if (running) {
@@ -100,14 +102,14 @@ public final class Uploader {
 
     /** Null when uploads can go ahead, otherwise the reason they can't. */
     private String readyReason() {
-        if (prefs.serverUrl().isEmpty() || prefs.token().isEmpty()) return "server not set";
+        if (!prefs.serverSet()) return UploadWatch.NOT_SET;
         ConnectivityManager cm = ctx.getSystemService(ConnectivityManager.class);
         Network n = cm == null ? null : cm.getActiveNetwork();
         NetworkCapabilities caps = n == null ? null : cm.getNetworkCapabilities(n);
-        if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return "no internet";
+        if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return UploadWatch.OFFLINE;
         if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return "network not validated";
         if (prefs.wifiOnly() && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) {
-            return "Wi-Fi only";
+            return UploadWatch.WIFI_ONLY;
         }
         return null;
     }
@@ -135,7 +137,7 @@ public final class Uploader {
             }
             int code = c.getResponseCode();
             String body = readBody(c, code);
-            if (code == 401 || code == 403) return "server rejected the token";
+            if (code == 401 || code == 403) return UploadWatch.BAD_TOKEN;
             if (code != 200 && code != 201) return "HTTP " + code;
             if (!body.contains(sha)) return "server checksum mismatch";
             if (!f.delete()) return "uploaded but could not delete " + f.getName();
@@ -149,8 +151,19 @@ public final class Uploader {
         }
     }
 
-    /** GET /health with the token; used by the screen's "Test server" button. Runs on the caller's thread. */
-    public static String testServer(String baseUrl, String token) {
+    /** What a server test found, with a message fit to show. */
+    public static final class ServerTest {
+        public final boolean ok;
+        public final String message;
+
+        ServerTest(boolean ok, String message) {
+            this.ok = ok;
+            this.message = message;
+        }
+    }
+
+    /** GET /health with the token; used by "Test and save". Runs on the caller's thread. */
+    public static ServerTest testServer(String baseUrl, String token) {
         HttpURLConnection c = null;
         try {
             URL url = new URL(baseUrl.trim().replaceAll("/+$", "") + "/health");
@@ -160,11 +173,13 @@ public final class Uploader {
             c.setRequestProperty("Authorization", "Bearer " + token.trim());
             int code = c.getResponseCode();
             String body = readBody(c, code);
-            if (code == 200) return "Server OK: " + body.trim();
-            if (code == 401 || code == 403) return "Server reached, but it rejected the token";
-            return "Server answered HTTP " + code;
-        } catch (IOException e) {
-            return "Could not reach server: " + e.getMessage();
+            // Any web page can answer 200 (a hotel's sign-in page, say); only the receiver answers this.
+            if (code == 200 && body.contains("\"ok\": true")) return new ServerTest(true, "Connected.");
+            if (code == 200) return new ServerTest(false, "Something answered at that address, but it isn't an Earshot server.");
+            if (code == 401 || code == 403) return new ServerTest(false, "The server answered, but it doesn't accept that token.");
+            return new ServerTest(false, "The server answered with an error (HTTP " + code + "). Is the address right?");
+        } catch (IOException | RuntimeException e) {
+            return new ServerTest(false, "Couldn't reach the server: " + e.getMessage());
         } finally {
             if (c != null) c.disconnect();
         }

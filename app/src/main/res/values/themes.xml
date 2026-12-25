@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The platform has no public DayNight.NoActionBar theme, so turn the bar off here.
-         MainActivity draws its own title and pads for the system bars (Android 15 edge-to-edge). -->
+         Each screen draws its own title and pads for the system bars (Android 15 edge-to-edge). -->
     <style name="Theme.Earshot" parent="@android:style/Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
+        <!-- Dark clock and icons on the light theme; values-night turns this off. -->
+        <item name="android:windowLightStatusBar">@bool/light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/light_bars</item>
     </style>
 </resources>

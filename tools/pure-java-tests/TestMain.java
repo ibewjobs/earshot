@@ -31,6 +31,8 @@ public class TestMain {
         testWav(new File(outDir, "test.wav"));
         testRecorderRotation(packets, new File(outDir, "store"));
         testRecoverParts(new File(outDir, "recover"));
+        testServerAddress();
+        testUploadWatch();
 
         System.out.println(failures == 0 ? "ALL PASSED" : failures + " FAILED");
         System.exit(failures == 0 ? 0 : 1);
@@ -167,6 +169,49 @@ public class TestMain {
         Files.write(tiny.toPath(), new byte[10]);
         int moved = store.recoverParts(40);
         check(moved == 1 && store.pending().length == 1, "recovered one part, discarded the tiny one");
+    }
+
+    static boolean refused(Runnable r) {
+        try {
+            r.run();
+            return false;
+        } catch (IllegalArgumentException e) {
+            return e.getMessage() != null && !e.getMessage().isEmpty();
+        }
+    }
+
+    static void testServerAddress() {
+        String want = "https://stt.example.com";
+        for (String typed : new String[]{want, " " + want + "/ ", "stt.example.com", want + "/health", want + "/upload/"}) {
+            check(ServerAddress.clean(typed).equals(want), "address tidied: '" + typed + "'");
+        }
+        check(ServerAddress.clean("https://example.com:8443/earshot/").equals("https://example.com:8443/earshot"), "port and path kept");
+        for (String bad : new String[]{"", "   ", null, "http://stt.example.com", "https://", "https://two words.com", "ftp://x.com"}) {
+            check(refused(() -> ServerAddress.clean(bad)), "address refused: '" + bad + "'");
+        }
+        check(ServerAddress.cleanToken(" ab12\n cd ").equals("ab12cd"), "token without the pasted whitespace");
+        check(refused(() -> ServerAddress.cleanToken(" ")) && refused(() -> ServerAddress.cleanToken("ab\u2026")), "blank or odd token refused");
+    }
+
+    static void testUploadWatch() {
+        long min = 60_000L, t = 1_000_000L;
+        UploadWatch w = new UploadWatch();
+        check(w.check(t, 0, UploadWatch.NOT_SET) == null, "nothing waiting, no alert");
+        String now = w.check(t, 3, UploadWatch.NOT_SET);
+        check(now != null && now.startsWith("3 recordings are waiting") && now.contains("Settings"), "server not set: alert at once: " + now);
+
+        w = new UploadWatch();
+        check(w.check(t, 1, "HTTP 502") == null && w.check(t + 29 * min, 4, "HTTP 502") == null, "a short outage stays quiet");
+        check(w.check(t + 30 * min, 4, "HTTP 502") != null, "alert after 30 minutes");
+        check(w.check(t + 31 * min, 4, UploadWatch.OFFLINE) != null, "still blocked for another reason: still alerting");
+        check(w.check(t + 32 * min, 4, "") == null, "an upload got through: alert clears");
+        check(w.check(t + 33 * min, 4, "HTTP 502") == null, "the 30 minutes start again");
+
+        w = new UploadWatch();
+        w.check(t, 9, UploadWatch.WIFI_ONLY);
+        check(w.check(t + 11 * 60 * min, 9, UploadWatch.WIFI_ONLY) == null && w.check(t + 12 * 60 * min, 9, UploadWatch.WIFI_ONLY) != null,
+                "Wi-Fi only waits 12 hours");
+        check(UploadWatch.fixInSettings(UploadWatch.BAD_TOKEN) && !UploadWatch.fixInSettings("HTTP 502"), "which problems open Settings");
     }
 
     static byte[] waveHeader16k() {

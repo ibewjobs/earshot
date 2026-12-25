@@ -44,6 +44,7 @@ public final class RecorderService extends Service {
     private static final int ID_STATUS = 1;
     private static final int ID_MIC_PROMPT = 2;
     private static final int ID_ALERT = 3;
+    private static final int ID_UPLOAD_ALERT = 4;
 
     private static final long PENDANT_LIVE_MS = 5_000;      // audio this recent = pendant is live
     private static final long FALLBACK_AFTER_MS = 10_000;   // pendant silent this long -> phone mic
@@ -64,6 +65,9 @@ public final class RecorderService extends Service {
     private long pendantDownSince = 0;
     private long notRecordingSince = 0;
     private boolean alertShown = false;
+    private final UploadWatch uploadWatch = new UploadWatch();
+    private boolean uploadAlertShown = false;
+    private String linkedAddress = "";
     private String lastNotifText = "";
 
     public static void start(Context c, String action) {
@@ -119,10 +123,13 @@ public final class RecorderService extends Service {
             h.post(this::startCore);
         } else if (ACTION_SETTINGS_CHANGED.equals(action)) {
             // A newly chosen pendant: drop the old link and connect to the new address.
+            // Other settings leave the link alone, so changing them costs no audio.
             h.post(() -> {
+                if (link == null || prefs.pendantAddress().equals(linkedAddress)) return;
+                linkedAddress = prefs.pendantAddress();
                 link.stop();
                 pendant.close();
-                link.start(prefs.pendantAddress());
+                link.start(linkedAddress);
             });
         }
         uploader.poke();
@@ -197,7 +204,8 @@ public final class RecorderService extends Service {
         wakeLock.setReferenceCounted(false);
         wakeLock.acquire();
         uploader.start();
-        link.start(prefs.pendantAddress());
+        linkedAddress = prefs.pendantAddress();
+        link.start(linkedAddress);
         Status.serviceRunning = true;
         h.post(this::tick);
     }
@@ -234,6 +242,7 @@ public final class RecorderService extends Service {
         Status.pendantLost = pendant.framesLost();
         updateNotification(source);
         checkNotRecording(source, now);
+        checkUploads(now);
         h.postDelayed(this::tick, 1000);
     }
 
@@ -256,6 +265,22 @@ public final class RecorderService extends Service {
         }
     }
 
+    /** Recordings are piling up on the phone: say so, and why. */
+    private void checkUploads(long now) {
+        String reason = Status.uploadBlockedBy;
+        String text = uploadWatch.check(now, Status.queuedFiles, reason);
+        Status.uploadWarning = text == null ? "" : text;
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (text == null) {
+            if (uploadAlertShown) nm.cancel(ID_UPLOAD_ALERT);
+            uploadAlertShown = false;
+        } else if (!uploadAlertShown) {
+            Class<?> screen = UploadWatch.fixInSettings(reason) ? SettingsActivity.class : MainActivity.class;
+            nm.notify(ID_UPLOAD_ALERT, alert("Recordings aren't uploading", text, openApp(Intent.ACTION_MAIN, screen)));
+            uploadAlertShown = true;
+        }
+    }
+
     private void noteError(String message, Exception e) {
         Log.w(TAG, message, e);
         Status.lastError = message + (e == null ? "" : ": " + e.getMessage());
@@ -273,7 +298,11 @@ public final class RecorderService extends Service {
             if (pendant != null) pendant.close();
             if (mic != null) mic.stop();
         });
-        getSystemService(NotificationManager.class).cancel(ID_MIC_PROMPT);
+        Status.uploadWarning = "";
+        uploadAlertShown = false;
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.cancel(ID_MIC_PROMPT);
+        nm.cancel(ID_UPLOAD_ALERT);
     }
 
     @Override
@@ -299,7 +328,11 @@ public final class RecorderService extends Service {
     }
 
     private PendingIntent openApp(String action) {
-        Intent i = new Intent(this, MainActivity.class).setAction(action)
+        return openApp(action, MainActivity.class);
+    }
+
+    private PendingIntent openApp(String action, Class<?> screen) {
+        Intent i = new Intent(this, screen).setAction(action)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return PendingIntent.getActivity(this, action.hashCode(), i,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -338,12 +371,17 @@ public final class RecorderService extends Service {
     }
 
     private Notification alert(String title, String text) {
+        return alert(title, text, openApp(ACTION_ENABLE_MIC));
+    }
+
+    private Notification alert(String title, String text, PendingIntent onTap) {
         return new Notification.Builder(this, CH_ALERTS)
                 .setSmallIcon(R.drawable.ic_mic)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
-                .setContentIntent(openApp(ACTION_ENABLE_MIC))
+                .setContentIntent(onTap)
+                .setGroup("alert: " + title)   // on its own, not folded in with the status, so a tap lands on it
                 .setAutoCancel(false)
                 .build();
     }

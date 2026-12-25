@@ -46,8 +46,21 @@ public class UploadTest {
         String e2 = up.upload(badName);
         check(e2 != null && e2.startsWith("HTTP 400") && badName.exists(), "bad filename refused, file kept: " + e2);
 
-        check(Uploader.testServer(base, token).startsWith("Server OK"), "health check with token");
-        check(Uploader.testServer(base, "nope").contains("rejected the token"), "health check rejects bad token");
+        check(Uploader.testServer(base, token).ok, "health check with token");
+        Uploader.ServerTest no = Uploader.testServer(base, "nope");
+        check(!no.ok && no.message.contains("doesn't accept that token"), "health check rejects bad token");
+        check(!Uploader.testServer("http://127.0.0.1:1", token).ok, "health check when nothing answers");
+        check(!Uploader.testServer("not an address", token).ok, "health check with a broken address");
+        com.sun.net.httpserver.HttpServer page = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        page.createContext("/", x -> { byte[] b = "<html>Welcome to Hotel Wi-Fi, ok</html>".getBytes(); x.sendResponseHeaders(200, b.length); x.getResponseBody().write(b); x.close(); });
+        page.start();
+        check(!Uploader.testServer("http://127.0.0.1:" + page.getAddress().getPort(), token).ok, "a sign-in page isn't taken for the server");
+        page.stop(0);
+
+        FakeContext ctx = new FakeContext("https://old.example.com", "oldtoken");
+        Prefs prefs = new Prefs(ctx);
+        check(!prefs.setServer("", "t") && !prefs.setServer("https://a.example.com", " ") && prefs.serverUrl().equals("https://old.example.com"), "blank settings are never saved");
+        check(prefs.setServer(" https://new.example.com ", "t2") && prefs.serverUrl().equals("https://new.example.com") && prefs.token().equals("t2"), "good settings are saved");
 
         System.out.println(failures == 0 ? "ALL PASSED" : failures + " FAILED");
         System.exit(failures == 0 ? 0 : 1);
@@ -68,7 +81,15 @@ public class UploadTest {
                 public String getString(String k, String d) { return (String) values.getOrDefault(k, d); }
                 public boolean getBoolean(String k, boolean d) { return (Boolean) values.getOrDefault(k, d); }
                 public int getInt(String k, int d) { return (Integer) values.getOrDefault(k, d); }
-                public Editor edit() { throw new UnsupportedOperationException(); }
+                public Editor edit() {
+                    return new Editor() {
+                        public Editor putString(String k, String v) { values.put(k, v); return this; }
+                        public Editor putBoolean(String k, boolean v) { values.put(k, v); return this; }
+                        public Editor putInt(String k, int v) { values.put(k, v); return this; }
+                        public void apply() {}
+                        public boolean commit() { return true; }
+                    };
+                }
             };
         }
     }

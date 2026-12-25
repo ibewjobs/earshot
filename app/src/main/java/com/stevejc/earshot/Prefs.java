@@ -22,8 +22,12 @@ public final class Prefs {
     public boolean enabled() { return p.getBoolean("enabled", false); }
     public int chunkMinutes() { return p.getInt("chunk_minutes", 5); }
 
-    public void setServer(String url, String token) {
-        p.edit().putString("server_url", url.trim()).putString("token", token.trim()).apply();
+    public boolean serverSet() { return !serverUrl().isEmpty() && !token().isEmpty(); }
+
+    /** Never stores blanks. Waits for the write, and returns whether it worked. */
+    public boolean setServer(String url, String token) {
+        if (url.trim().isEmpty() || token.trim().isEmpty()) return false;
+        return p.edit().putString("server_url", url.trim()).putString("token", token.trim()).commit();
     }
 
     public void setPendant(String address, String name) {

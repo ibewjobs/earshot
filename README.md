@@ -37,6 +37,7 @@ Omi pendant --Bluetooth LE--> Earshot (Android) --HTTPS--> receiver (Docker) -->
   disconnect, then uploaded oldest first. A chunk is deleted from the phone
   only when the server's reply echoes its SHA-256. Re-uploads are idempotent,
   retries back off exponentially, and an optional setting uploads on Wi-Fi only.
+  If recordings can't upload for 30 minutes, a notification says why.
 - **Hardened receiver.** Bearer-token auth and a strict filename whitelist.
   The container runs with a read-only root filesystem, as a non-root user,
   with all capabilities dropped, and listens on loopback only behind a TLS
@@ -52,6 +53,8 @@ Omi pendant --Bluetooth LE--> Earshot (Android) --HTTPS--> receiver (Docker) -->
 | `.../PendantRecorder.java`, `PhoneMic.java` | The two audio sources, written to chunk files |
 | `.../RecorderService.java` | Foreground service and source-selection supervisor |
 | `.../Uploader.java`, `ChunkStore.java` | Durable outbox, upload confirmed by hash |
+| `.../UploadWatch.java`, `ServerAddress.java` | When waiting uploads deserve an alert; tidying the server settings |
+| `.../MainActivity.java`, `SettingsActivity.java` | The two screens, on the shared `Screen.java` |
 | `server/receiver.py` | Upload receiver (stdlib HTTP server) |
 | `server/INSTALL.md` | Setting up the server behind Caddy |
 | `tools/` | Tests (see below) |
@@ -89,12 +92,13 @@ has not yet had its first full day on a real phone and pendant.
 1. Install the APK. Then disconnect the official Omi app from the pendant
    (force-stop or uninstall it): a pendant talks to only one app at a time.
 2. Allow Nearby devices, Microphone and Notifications.
-3. Tap **Find pendant** and choose your pendant.
-4. Enter your server URL and the token from the server's `.env`, then tap
-   **Test server**.
+3. Open **Settings**. Tap **Find pendant** and choose your pendant.
+4. Enter your server address and the token from the server's `.env`, then tap
+   **Test and save**. It saves only after the server answers (or if you choose
+   *Save anyway*).
 5. Let Earshot run without battery restrictions. On Samsung phones, also add
    it to *Never sleeping apps*.
-6. Tap **Start recording**. The notification shows the current source.
+6. Tap **Done**, then **Start recording**. The notification shows the current source.
 
 ## Roadmap
 
