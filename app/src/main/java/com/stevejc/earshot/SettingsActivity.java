@@ -111,6 +111,21 @@ public final class SettingsActivity extends Screen {
         });
         col.addView(micBox);
 
+        col.addView(header("Jarvis"));
+        CheckBox wake = new CheckBox(this);
+        wake.setText("Listen for \u201cHey Jarvis\u201d through the pendant (uses a little more battery)");
+        wake.setChecked(prefs.wake());
+        wake.setOnCheckedChangeListener((b, on) -> {
+            if (on && !prefs.serverSet()) {
+                b.setChecked(false);
+                say("Set up the server first: that's where the model comes from.");
+                return;
+            }
+            prefs.setWake(on);
+            applyIfRecording();
+        });
+        col.addView(wake);
+
         col.addView(header("Battery"));
         col.addView(button("Let Earshot run unrestricted", v -> askBatteryExemption()));
 

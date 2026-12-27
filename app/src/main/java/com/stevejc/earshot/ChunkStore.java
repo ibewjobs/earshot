@@ -74,7 +74,12 @@ public final class ChunkStore {
         return moved;
     }
 
-    /** Ready chunks, oldest first. */
+    /** A request to Jarvis, rather than part of the day's recording. */
+    public static boolean isRequest(String name) {
+        return name.startsWith("jarvis_") || name.startsWith("ask_");
+    }
+
+    /** Ready chunks: requests first, then oldest first. */
     public File[] pending() {
         File[] files = outbox.listFiles((d, n) -> !n.startsWith("."));
         if (files == null) return new File[0];
@@ -99,6 +104,7 @@ public final class ChunkStore {
      * by time; same-second collisions (name-1, name-2) follow the original.
      */
     static int byStamp(String a, String b) {
+        if (isRequest(a) != isRequest(b)) return isRequest(a) ? -1 : 1;
         int c = stampOf(a).compareTo(stampOf(b));
         if (c != 0) return c;
         c = Integer.compare(a.length(), b.length());

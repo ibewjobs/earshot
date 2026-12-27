@@ -31,7 +31,8 @@ DATA_DIR = os.environ.get("DATA_DIR", "/data")
 PORT = int(os.environ.get("PORT", "8000"))
 MAX_BYTES = int(os.environ.get("MAX_MB", "200")) * 1024 * 1024
 
-NAME_RE = re.compile(r"^(pendant|phone)_(\d{8})T(\d{6})Z(-\d{1,4})?\.(ogg|wav)$")
+NAME_RE = re.compile(r"^(pendant|phone|jarvis|ask)_(\d{8})T(\d{6})Z(-\d{1,4})?\.(ogg|wav)$")
+WAKE_RE = re.compile(r"^/wake/(list|[a-z0-9_]{1,40}\.onnx)$")  # wake-phrase model files, read only
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 INBOX = os.path.join(DATA_DIR, "inbox")
 INCOMING = os.path.join(DATA_DIR, "incoming")
@@ -70,7 +71,22 @@ class Handler(BaseHTTPRequestHandler):
         want = f"Bearer {TOKEN}"
         return bool(TOKEN) and hmac.compare_digest(got.encode(), want.encode())
 
+    def send_wake_file(self, name):
+        try:
+            with open(os.path.join(DATA_DIR, "wake", name), "rb") as f:
+                body = f.read()
+        except OSError:
+            return self.reply(404, {"ok": False})
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
+        m = WAKE_RE.match(self.path)
+        if m:
+            return self.send_wake_file(m.group(1)) if self.authorized() else self.reply(401, {"ok": False, "error": "bad token"})
         if self.path.rstrip("/") != "/health":
             return self.reply(404, {"ok": False})
         if not self.authorized():

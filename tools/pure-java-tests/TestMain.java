@@ -33,6 +33,9 @@ public class TestMain {
         testRecoverParts(new File(outDir, "recover"));
         testServerAddress();
         testUploadWatch();
+        testCommandCapture();
+        testDownsampler();
+        testRequestsFirst(new File(outDir, "first"));
 
         System.out.println(failures == 0 ? "ALL PASSED" : failures + " FAILED");
         System.exit(failures == 0 ? 0 : 1);
@@ -212,6 +215,67 @@ public class TestMain {
         check(w.check(t + 11 * 60 * min, 9, UploadWatch.WIFI_ONLY) == null && w.check(t + 12 * 60 * min, 9, UploadWatch.WIFI_ONLY) != null,
                 "Wi-Fi only waits 12 hours");
         check(UploadWatch.fixInSettings(UploadWatch.BAD_TOKEN) && !UploadWatch.fixInSettings("HTTP 502"), "which problems open Settings");
+    }
+
+    /** Runs seconds of made-up loudness through a capture; returns "event@second" for each event. */
+    static String capture(CommandCapture c, double[][] parts) {      // {seconds, dB, score at its start}
+        StringBuilder out = new StringBuilder();
+        long t = 1_000_000;
+        for (double[] p : parts) {
+            for (int i = 0; i < p[0] / 0.08; i++, t += 80) {
+                CommandCapture.Event e = c.accept(t, p[1] + (i % 3), i == 0 ? (float) p[2] : 0f);
+                if (e != CommandCapture.Event.NONE) out.append(e).append('@').append(Math.round((t - 1_000_000) / 1000.0)).append(' ');
+            }
+        }
+        return out.toString().trim();
+    }
+
+    static void testCommandCapture() {
+        String s = capture(new CommandCapture(0.5f), new double[][]{{10, -55, 0}, {1, -20, 0}, {3, -20, 0.9}, {6, -55, 0}});
+        check(s.equals("STARTED@11 ENDED@16"), "request ends 2 s after the last word: " + s);
+        s = capture(new CommandCapture(0.5f), new double[][]{{10, -55, 0}, {3, -20, 0.9}, {8, -38, 0}});
+        check(s.equals("STARTED@10 ENDED@15"), "wind after the request doesn't keep it open: " + s);
+        s = capture(new CommandCapture(0.5f), new double[][]{{10, -55, 0}, {3, -20, 0.9}, {3, -20, 0.9}, {5, -55, 0}});
+        check(s.equals("STARTED@10 RESTARTED@13 ENDED@18"), "saying it again starts a new request: " + s);
+        s = capture(new CommandCapture(0.5f), new double[][]{{10, -55, 0}, {50, -20, 0.9}});
+        check(s.equals("STARTED@10 ENDED@40"), "a request stops at 30 s: " + s);
+        s = capture(new CommandCapture(0.5f), new double[][]{{20, -20, 0.4}});
+        check(s.isEmpty(), "a score under the threshold does nothing");
+        CommandCapture c = new CommandCapture(2f);
+        c.begin(1_000_000);
+        s = capture(c, new double[][]{{8, -55, 0}});
+        check(s.equals("ENDED@5") && !c.spoke(), "button without speech gives up after 5 s: " + s);
+        c.begin(1_000_000);
+        s = capture(c, new double[][]{{3, -55, 0}, {2, -20, 0}, {5, -55, 0}});
+        check(s.equals("ENDED@7") && c.spoke(), "button, a pause to think, then a request: " + s);
+    }
+
+    static void testDownsampler() {
+        for (int[] f : new int[][]{{1000, 1}, {12000, 0}}) {          // speech passes, what would fold back doesn't
+            Downsampler d = new Downsampler(48000);
+            short[] in = new short[480], out = new short[481];
+            double sum = 0;
+            int n = 0;
+            for (int b = 0; b < 100; b++) {
+                for (int i = 0; i < 480; i++) in[i] = (short) (10000 * Math.sin(2 * Math.PI * f[0] * (b * 480 + i) / 48000));
+                int k = d.run(in, 480, out);
+                for (int i = 0; i < k && b > 0; i++, n++) sum += (double) out[i] * out[i];
+            }
+            double gain = Math.sqrt(sum / n) / (10000 / Math.sqrt(2));
+            check(n == 99 * 160 && (f[1] == 1 ? Math.abs(gain - 1) < 0.02 : gain < 0.01), "48 to 16 kHz at " + f[0] + " Hz, gain " + String.format("%.3f", gain));
+        }
+    }
+
+    static void testRequestsFirst(File root) throws IOException {
+        ChunkStore store = new ChunkStore(root);
+        for (String s : new String[]{"pendant", "jarvis", "phone", "ask"}) {
+            File p = store.newPart(s, "ogg", s.equals("pendant") ? 0 : 60_000L * s.length());
+            Files.write(p.toPath(), new byte[2000]);
+            store.publish(p, 1);
+        }
+        StringBuilder o = new StringBuilder();
+        for (File f : store.pending()) o.append(f.getName(), 0, f.getName().indexOf('_')).append(' ');
+        check(o.toString().equals("ask jarvis pendant phone "), "requests upload first: " + o);
     }
 
     static byte[] waveHeader16k() {

@@ -64,11 +64,12 @@ public final class Uploader {
             refreshQueueStatus();
             long wait = IDLE_WAIT_MS;
             String why = readyReason();
-            if (why == null) {
-                File[] files = store.pending();
+            boolean wifiWait = UploadWatch.WIFI_ONLY.equals(why);
+            if (why == null || wifiWait && next(true) != null) {
                 boolean allOk = true;
-                for (File f : files) {
-                    if (!running) break;
+                File f;
+                // Looks again after every file, so a request to Jarvis goes next.
+                while (running && (f = next(wifiWait)) != null) {
                     String err = upload(f);
                     refreshQueueStatus();
                     Status.uploadBlockedBy = err == null ? "" : err;
@@ -98,6 +99,12 @@ public final class Uploader {
                 }
             }
         }
+    }
+
+    /** The next file to send. Waiting for Wi-Fi doesn't apply to requests: they're small and someone is waiting. */
+    private File next(boolean requestsOnly) {
+        File[] files = store.pending();
+        return files.length == 0 || requestsOnly && !ChunkStore.isRequest(files[0].getName()) ? null : files[0];
     }
 
     /** Null when uploads can go ahead, otherwise the reason they can't. */
@@ -143,6 +150,7 @@ public final class Uploader {
             if (!f.delete()) return "uploaded but could not delete " + f.getName();
             Status.lastUploadMillis = System.currentTimeMillis();
             Status.lastUploadResult = "ok: " + f.getName();
+            if (ChunkStore.isRequest(f.getName())) Status.request = "sent at " + new java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(new java.util.Date());
             return null;
         } catch (IOException e) {
             return e.getClass().getSimpleName() + ": " + e.getMessage();

@@ -18,6 +18,7 @@ public final class Prefs {
     public String pendantName() { return p.getString("pendant_name", ""); }
     public boolean wifiOnly() { return p.getBoolean("wifi_only", false); }
     public boolean micFallback() { return p.getBoolean("mic_fallback", true); }
+    public boolean wake() { return p.getBoolean("wake", false); }
     /** True while the person wants recording on; survives reboots. */
     public boolean enabled() { return p.getBoolean("enabled", false); }
     public int chunkMinutes() { return p.getInt("chunk_minutes", 5); }
@@ -36,5 +37,6 @@ public final class Prefs {
 
     public void setWifiOnly(boolean v) { p.edit().putBoolean("wifi_only", v).apply(); }
     public void setMicFallback(boolean v) { p.edit().putBoolean("mic_fallback", v).apply(); }
+    public void setWake(boolean v) { p.edit().putBoolean("wake", v).apply(); }
     public void setEnabled(boolean v) { p.edit().putBoolean("enabled", v).apply(); }
 }

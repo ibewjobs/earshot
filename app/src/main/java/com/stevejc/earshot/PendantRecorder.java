@@ -23,6 +23,8 @@ public final class PendantRecorder implements Closeable {
     public interface Listener {
         void onChunkPublished(File file);
         void onError(String message, Exception e);
+        /** Every audio frame, as received. */
+        default void onFrame(int codec, byte[] frame, long time) {}
     }
 
     private final ChunkStore store;
@@ -102,6 +104,7 @@ public final class PendantRecorder implements Closeable {
         try {
             if (part == null) openChunk();
             frames++;
+            listener.onFrame(codec, frame, lastAudio);
             switch (codec) {
                 case 20:
                 case 21:

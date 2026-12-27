@@ -7,4 +7,4 @@ public class MediaRecorder { public MediaRecorder(Context c){}
  public void setAudioSource(int s){} public void setOutputFormat(int f){} public void setAudioEncoder(int e){}
  public void setAudioSamplingRate(int r){} public void setAudioChannels(int c){} public void setAudioEncodingBitRate(int b){}
  public void setOutputFile(File f){} public void setOnErrorListener(OnErrorListener l){} public void prepare() throws IOException {}
- public void start(){} public void stop(){} public void release(){} }
+ public void start(){} public void stop(){} public void release(){} public int getMaxAmplitude(){return 0;} }

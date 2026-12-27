@@ -23,6 +23,7 @@ public final class MainActivity extends Screen {
     private Prefs prefs;
     private TextView warning;
     private TextView status;
+    private Button ask;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -72,6 +73,8 @@ public final class MainActivity extends Screen {
             warning.setText(w);
             warning.setVisibility(w.isEmpty() ? View.GONE : View.VISIBLE);
             status.setText(statusText());
+            ask.setText(Status.requestActive ? "Listening\u2026 tap to send now" : "Ask Jarvis");
+            ask.setEnabled(Status.serviceRunning);
             ui.postDelayed(this, 1000);
         }
     };
@@ -85,7 +88,7 @@ public final class MainActivity extends Screen {
 
     private String statusText() {
         StringBuilder s = new StringBuilder();
-        s.append("Recording:   ").append(Status.serviceRunning ? "on" : "off").append('\n');
+        s.append("Recording:   ").append(Status.serviceRunning ? "on" : Status.finishing ? "off, sending the last ones" : "off").append('\n');
         s.append("Source:      ").append(Status.source).append('\n');
         s.append("Pendant:     ").append(Status.pendantState).append('\n');
         if (Status.pendantBattery >= 0) s.append("Battery:     ").append(Status.pendantBattery).append("%\n");
@@ -94,6 +97,8 @@ public final class MainActivity extends Screen {
                 .append(Status.pendantLost).append(" lost\n");
         s.append("Phone mic:   ").append(!prefs.micFallback() ? "backup off"
                 : Status.micAllowed ? "ready as backup" : "needs a tap (open this app)").append('\n');
+        s.append("Hey Jarvis:  ").append(Status.wakeState).append('\n');
+        if (!Status.request.isEmpty()) s.append("Request:     ").append(Status.request).append('\n');
         s.append("Queue:       ").append(Status.queuedFiles).append(" files, ")
                 .append(String.format(Locale.US, "%.1f MB", Status.queuedBytes / 1e6)).append('\n');
         s.append("Last upload: ").append(Status.lastUploadMillis == 0 ? "never"
@@ -140,6 +145,8 @@ public final class MainActivity extends Screen {
         });
         Button stop = button("Stop recording", v -> RecorderService.start(this, RecorderService.ACTION_STOP));
         col.addView(row(start, stop));
+        ask = button("Ask Jarvis", v -> RecorderService.start(this, RecorderService.ACTION_ASK));
+        col.addView(ask);
         col.addView(button("Settings", v -> startActivity(new Intent(this, SettingsActivity.class))));
         return scrolling(col);
     }

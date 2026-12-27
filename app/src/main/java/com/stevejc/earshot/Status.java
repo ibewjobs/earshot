@@ -17,6 +17,10 @@ public final class Status {
     public static volatile long queuedBytes = 0;
     public static volatile long lastUploadMillis = 0;
     public static volatile String lastUploadResult = "";
+    public static volatile String wakeState = "off";        // Hey Jarvis: off, fetching, listening, or what went wrong
+    public static volatile boolean requestActive = false;   // a request to Jarvis is being recorded
+    public static volatile String request = "";             // how the last request went
+    public static volatile boolean finishing = false;       // stopped, sending the last recordings
     public static volatile String uploadBlockedBy = "";     // why uploads can't go ahead; empty when they can
     public static volatile String uploadWarning = "";       // shown on the main screen; empty when all is well
     public static volatile String lastError = "";

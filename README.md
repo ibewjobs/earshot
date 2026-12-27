@@ -16,8 +16,13 @@ Omi pendant --Bluetooth LE--> Earshot (Android) --HTTPS--> receiver (Docker) -->
 
 ## Highlights
 
-- **No third-party libraries.** The app is plain Java on the Android SDK
-  (minSdk 33, targetSdk 35); the receiver is Python standard library only.
+- **Almost no third-party code.** The app is plain Java on the Android SDK
+  (minSdk 33, targetSdk 35) with one library, ONNX Runtime, for the wake phrase.
+  The receiver is Python standard library only.
+- **Hears "Hey Jarvis" on the phone.** An optional detector listens to the
+  pendant's audio, cuts the request out as its own small clip, and uploads it
+  ahead of everything else. The **Ask Jarvis** button does the same without the
+  phrase. What happens to a request is up to your server.
 - **Talks to the pendant over BLE.** I worked out its protocol from the
   open-source Omi firmware and app. Earshot negotiates a 512-byte MTU, sets
   the pendant's clock, reads its codec, and reassembles audio frames from
@@ -53,6 +58,8 @@ Omi pendant --Bluetooth LE--> Earshot (Android) --HTTPS--> receiver (Docker) -->
 | `.../PendantRecorder.java`, `PhoneMic.java` | The two audio sources, written to chunk files |
 | `.../RecorderService.java` | Foreground service and source-selection supervisor |
 | `.../Uploader.java`, `ChunkStore.java` | Durable outbox, upload confirmed by hash |
+| `.../WakeDetector.java`, `WakeStream.java`, `CommandCapture.java` | Scores audio for the phrase; rests when quiet; where a request starts and ends |
+| `.../WakeListener.java`, `OpusPcm.java`, `PhoneAsk.java`, `WakeModel.java` | Connects that to the pendant, the phone mic and the model files |
 | `.../UploadWatch.java`, `ServerAddress.java` | When waiting uploads deserve an alert; tidying the server settings |
 | `.../MainActivity.java`, `SettingsActivity.java` | The two screens, on the shared `Screen.java` |
 | `server/receiver.py` | Upload receiver (stdlib HTTP server) |
@@ -73,6 +80,9 @@ Omi pendant --Bluetooth LE--> Earshot (Android) --HTTPS--> receiver (Docker) -->
 - **`tools/android-stubs/compile-check.sh`** compiles the app against
   hand-written stand-ins for the Android classes it uses, as a quick check
   that doesn't need the Android SDK.
+- **`tools/wake-test/run.sh`** runs the app's detector over recordings on a
+  computer; its scores match openWakeWord's Python code to four decimals.
+  `app/src/androidTest` does the same on a phone or emulator.
 - CI runs the audio tests and builds the debug APK on every push.
 
 The scripts are bash; on Windows, run them from Git Bash or WSL.
@@ -99,6 +109,15 @@ has not yet had its first full day on a real phone and pendant.
 5. Let Earshot run without battery restrictions. On Samsung phones, also add
    it to *Never sleeping apps*.
 6. Tap **Done**, then **Start recording**. The notification shows the current source.
+
+## The wake phrase
+
+The app fetches its model files from your server: put these from
+[openWakeWord](https://github.com/dscripka/openWakeWord/releases/tag/v0.5.1) in
+the receiver's `data/wake/`: `melspectrogram.onnx`, `embedding_model.onnx`, and
+`hey_jarvis_v0.1.onnx` renamed to `hey_jarvis.onnx`. Add a file `list` with
+`threshold 0.5` and a line per file, `<sha256> <size> <name>`. The phrase model is
+licensed CC BY-NC-SA 4.0, for non-commercial use, so it isn't included here.
 
 ## Roadmap
 

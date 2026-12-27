@@ -13,7 +13,8 @@ python3 "$here/extract_packets.py" "$work/src.opus" "$work/packets.bin"
 
 javac -d "$work/classes" "$src/OmiFrameAssembler.java" "$src/OpusToc.java" "$src/OggOpusWriter.java" \
   "$src/WavWriter.java" "$src/ChunkStore.java" "$src/PendantRecorder.java" \
-  "$src/ServerAddress.java" "$src/UploadWatch.java" "$here/TestMain.java"
+  "$src/ServerAddress.java" "$src/UploadWatch.java" \
+  "$src/CommandCapture.java" "$src/Downsampler.java" "$here/TestMain.java"
 java -cp "$work/classes" TestMain "$work/packets.bin" "$work/out"
 
 # The Ogg we wrote must decode to the same audio ffmpeg encoded.

@@ -60,6 +60,29 @@ public class UploadTest {
         FakeContext ctx = new FakeContext("https://old.example.com", "oldtoken");
         Prefs prefs = new Prefs(ctx);
         check(!prefs.setServer("", "t") && !prefs.setServer("https://a.example.com", " ") && prefs.serverUrl().equals("https://old.example.com"), "blank settings are never saved");
+        File wake = new File(dir, "wake");
+        String none = null;
+        try { WakeModel.fetch(wake, base, token); } catch (java.io.IOException e) { none = e.getMessage(); }
+        check("the server doesn't have the model files".equals(none) && !WakeModel.ready(wake), "no model on the server yet: " + none);
+        File served = new File(a[3], "wake");
+        served.mkdirs();
+        StringBuilder list = new StringBuilder("threshold 0.6\n");
+        for (String m : new String[]{WakeModel.MEL, WakeModel.EMB, WakeModel.WORD}) {
+            File f = new File(served, m);
+            Files.write(f.toPath(), m.repeat(500).getBytes());
+            list.append(Uploader.sha256(f)).append("  ").append(f.length()).append("  ").append(m).append('\n');
+        }
+        Files.write(new File(served, "list").toPath(), list.toString().getBytes());
+        check(WakeModel.fetch(wake, base, token) && WakeModel.ready(wake) && WakeModel.threshold(wake) == 0.6f, "model fetched and checked");
+        check(!WakeModel.fetch(wake, base, token), "nothing to fetch the second time");
+        Files.write(new File(served, "list").toPath(), list.toString().replace(Uploader.sha256(new File(served, WakeModel.WORD)), "0".repeat(64)).getBytes());
+        String damaged = null;
+        try { WakeModel.fetch(wake, base, token); } catch (java.io.IOException e) { damaged = e.getMessage(); }
+        check("a model file arrived damaged".equals(damaged) && !WakeModel.ready(wake), "a damaged file isn't used: " + damaged);
+        String refused = null;
+        try { WakeModel.fetch(wake, base, "nope"); } catch (java.io.IOException e) { refused = e.getMessage(); }
+        check("the server answered HTTP 401".equals(refused), "the model needs the token: " + refused);
+
         check(prefs.setServer(" https://new.example.com ", "t2") && prefs.serverUrl().equals("https://new.example.com") && prefs.token().equals("t2"), "good settings are saved");
 
         System.out.println(failures == 0 ? "ALL PASSED" : failures + " FAILED");

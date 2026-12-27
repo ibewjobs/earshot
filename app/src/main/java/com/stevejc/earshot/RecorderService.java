@@ -14,9 +14,13 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.os.VibrationAttributes;
+import android.os.VibrationEffect;
+import android.os.VibratorManager;
 import android.util.Log;
 
 import java.io.File;
+import java.io.IOException;
 
 /**
  * The always-on recorder. Runs as a foreground service that records from the
@@ -36,6 +40,7 @@ public final class RecorderService extends Service {
     public static final String ACTION_STOP = "com.stevejc.earshot.STOP";
     public static final String ACTION_ENABLE_MIC = "com.stevejc.earshot.ENABLE_MIC";
     public static final String ACTION_BOOT = "com.stevejc.earshot.BOOT";
+    public static final String ACTION_ASK = "com.stevejc.earshot.ASK";
     public static final String ACTION_SETTINGS_CHANGED = "com.stevejc.earshot.SETTINGS";
 
     private static final String TAG = "Earshot";
@@ -50,6 +55,7 @@ public final class RecorderService extends Service {
     private static final long FALLBACK_AFTER_MS = 10_000;   // pendant silent this long -> phone mic
     private static final long STALL_RESTART_MS = 20_000;    // connected but no audio -> reconnect
     private static final long NOT_RECORDING_ALERT_MS = 10 * 60_000;
+    private static final long LAST_UPLOADS_MS = 3 * 60_000; // after Stop, time to send what's left
 
     private HandlerThread coreThread;
     private Handler h;
@@ -58,6 +64,12 @@ public final class RecorderService extends Service {
     private PendantRecorder pendant;
     private PendantLink link;
     private PhoneMic mic;
+    private WakeListener wake;
+    private PhoneAsk phoneAsk;
+    private File wakeDir;
+    private boolean wakeOn = false;
+    private long wakeRetryAt = 0;
+    private long stopDeadline;
     private Uploader uploader;
 
     private boolean started = false;
@@ -85,6 +97,7 @@ public final class RecorderService extends Service {
         h = new Handler(coreThread.getLooper());
         store = new ChunkStore(new File(getFilesDir(), "audio"));
         uploader = new Uploader(this, store, prefs);
+        wakeDir = new File(getFilesDir(), "wake");
     }
 
     @Override
@@ -95,13 +108,18 @@ public final class RecorderService extends Service {
             prefs.setEnabled(false);
             // Promote briefly: startForegroundService() requires it even when we're about to stop.
             goForeground(false);
-            shutdown();
-            stopForeground(STOP_FOREGROUND_REMOVE);
-            stopSelf();
+            if (!started) {
+                if (!Status.finishing) leave();
+                return START_NOT_STICKY;
+            }
+            stopSources();
+            Status.finishing = true;
+            stopDeadline = System.currentTimeMillis() + LAST_UPLOADS_MS;
+            h.postDelayed(this::sendLast, 1500);
             return START_NOT_STICKY;
         }
 
-        boolean wantMic = !ACTION_BOOT.equals(action) && prefs.micFallback()
+        boolean wantMic = !ACTION_BOOT.equals(action) && (prefs.micFallback() || ACTION_ASK.equals(action))
                 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         boolean micOk = goForeground(wantMic);
         if (!foregroundOk) {
@@ -118,6 +136,7 @@ public final class RecorderService extends Service {
             postMicPrompt();
         }
 
+        Status.finishing = false;
         if (!started) {
             started = true;
             h.post(this::startCore);
@@ -125,6 +144,7 @@ public final class RecorderService extends Service {
             // A newly chosen pendant: drop the old link and connect to the new address.
             // Other settings leave the link alone, so changing them costs no audio.
             h.post(() -> {
+                applyWake();
                 if (link == null || prefs.pendantAddress().equals(linkedAddress)) return;
                 linkedAddress = prefs.pendantAddress();
                 link.stop();
@@ -132,6 +152,7 @@ public final class RecorderService extends Service {
                 link.start(linkedAddress);
             });
         }
+        if (ACTION_ASK.equals(action)) h.post(this::ask);
         uploader.poke();
         return START_STICKY;
     }
@@ -174,7 +195,19 @@ public final class RecorderService extends Service {
         pendant = new PendantRecorder(store, chunkMs, System::currentTimeMillis, new PendantRecorder.Listener() {
             @Override public void onChunkPublished(File file) { uploader.poke(); }
             @Override public void onError(String m, Exception e) { noteError(m, e); }
+            @Override public void onFrame(int codec, byte[] frame, long time) { wake.frame(codec, frame, time); }
         });
+        wake = new WakeListener(store, new WakeListener.Listener() {
+            @Override public void onStarted(boolean byButton) { requestStarted(!byButton); }
+            @Override public void onFinished(File clip) { requestFinished(clip, null); }
+            @Override public void onError(String m, Exception e) { noteError(m, e); }
+        });
+        phoneAsk = new PhoneAsk(this, store, h, new PhoneAsk.Listener() {
+            @Override public void onStarted() { requestStarted(false); }
+            @Override public void onFinished(File clip, String error) { requestFinished(clip, error); }
+        });
+        wakeOn = false;
+        applyWake();
         mic = new PhoneMic(this, store, chunkMs, new PhoneMic.Listener() {
             @Override public void onChunkPublished(File file) { uploader.poke(); }
             @Override public void onError(String m, Exception e) {
@@ -193,13 +226,14 @@ public final class RecorderService extends Service {
             }
             @Override public void onAudio(byte[] value) { pendant.onNotification(value); }
             @Override public void onBattery(int percent) { Status.pendantBattery = percent; }
-            @Override public void onDisconnected() { pendant.close(); }
+            @Override public void onDisconnected() { pendant.close(); wake.disconnected(); }
             @Override public void onState(String human) { Status.pendantState = human; }
         });
 
         // Keeps the one-second loop running with the screen off, so the switch to the
         // phone mic and the upload retries aren't delayed by the CPU sleeping. Recording
         // audio keeps the CPU busy anyway, so the extra battery cost is small.
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();   // Start tapped while finishing a Stop
         wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "earshot:recorder");
         wakeLock.setReferenceCounted(false);
         wakeLock.acquire();
@@ -232,7 +266,7 @@ public final class RecorderService extends Service {
         } else {
             if (pendantDownSince == 0) pendantDownSince = now;
             boolean fallbackDue = now - pendantDownSince > FALLBACK_AFTER_MS;
-            if (fallbackDue && prefs.micFallback() && Status.micAllowed) mic.start();
+            if (fallbackDue && prefs.micFallback() && Status.micAllowed && !phoneAsk.active()) mic.start();
             if (!prefs.micFallback() && mic.isRecording()) mic.stop();
             source = mic.isRecording() ? "phone" : (fallbackDue ? "none" : "pendant (reconnecting)");
         }
@@ -243,6 +277,10 @@ public final class RecorderService extends Service {
         updateNotification(source);
         checkNotRecording(source, now);
         checkUploads(now);
+        if (wakeOn && !WakeModel.ready(wakeDir) && now > wakeRetryAt) {   // the server was out of reach before
+            wakeOn = false;
+            applyWake();
+        }
         h.postDelayed(this::tick, 1000);
     }
 
@@ -286,18 +324,102 @@ public final class RecorderService extends Service {
         Status.lastError = message + (e == null ? "" : ": " + e.getMessage());
     }
 
-    private void shutdown() {
+    // ---- requests to Jarvis ----
+
+    /** Starts or stops listening for the phrase, after fetching the model from the server if needed. */
+    private void applyWake() {
+        if (wake == null || prefs.wake() == wakeOn) return;
+        wakeOn = prefs.wake();
+        wakeRetryAt = System.currentTimeMillis() + 5 * 60_000;
+        if (!wakeOn) {
+            wake.useModel(null);
+            return;
+        }
+        if (WakeModel.ready(wakeDir)) wake.useModel(wakeDir);
+        else Status.wakeState = "fetching the model";
+        new Thread(() -> {
+            try {
+                if (WakeModel.fetch(wakeDir, prefs.serverUrl(), prefs.token())) {
+                    h.post(() -> { if (started && prefs.wake()) wake.useModel(wakeDir); });
+                }
+            } catch (IOException | RuntimeException e) {
+                if (!WakeModel.ready(wakeDir)) Status.wakeState = "no model yet: " + e.getMessage();
+            }
+        }, "earshot-model").start();
+    }
+
+    /** The Ask Jarvis button: starts a request, or sends the one in progress. */
+    private void ask() {
+        if (phoneAsk.active()) {
+            phoneAsk.finish();
+        } else if (link.isReady() && System.currentTimeMillis() - pendant.lastAudioMillis() < PENDANT_LIVE_MS) {
+            wake.button();
+        } else if (Status.micAllowed) {
+            mic.stop();
+            phoneAsk.start();
+        } else {
+            requestFinished(null, "the pendant is away and the phone's mic isn't allowed yet");
+        }
+    }
+
+    private void requestStarted(boolean buzz) {
+        Status.requestActive = true;
+        Status.request = "listening";
+        if (!buzz) return;
+        // Tells you, hands-free, that it heard the phrase.
+        getSystemService(VibratorManager.class).getDefaultVibrator().vibrate(
+                VibrationEffect.createOneShot(150, VibrationEffect.DEFAULT_AMPLITUDE),
+                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_NOTIFICATION));
+    }
+
+    private void requestFinished(File clip, String error) {
+        Status.requestActive = false;
+        Status.request = clip != null ? "sending" : error != null ? "not sent: " + error : "didn't hear anything";
+        if (clip != null) uploader.poke();
+    }
+
+    // ---- stopping ----
+
+    /** Recording ends at once; the uploader keeps going. */
+    private void stopSources() {
         if (!started) return;
         started = false;
         Status.serviceRunning = false;
-        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         Status.source = "idle";
-        uploader.stop();
+        Status.wakeState = "off";
         h.post(() -> {
+            if (phoneAsk != null) phoneAsk.finish();
             if (link != null) link.stop();
             if (pendant != null) pendant.close();
             if (mic != null) mic.stop();
+            if (wake != null) wake.stop();
         });
+    }
+
+    /** After Stop: waits until the last recordings are sent, can't be, or time is up. */
+    private void sendLast() {
+        if (!Status.finishing) return;   // Start was tapped again
+        boolean done = store.pending().length == 0 || !Status.uploadBlockedBy.isEmpty() || System.currentTimeMillis() > stopDeadline;
+        if (done) {
+            leave();
+        } else {
+            getSystemService(NotificationManager.class).notify(ID_STATUS, statusNotification("Sending the last recordings"));
+            uploader.poke();
+            h.postDelayed(this::sendLast, 2000);
+        }
+    }
+
+    private void leave() {
+        Status.finishing = false;
+        shutdown();
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+    }
+
+    private void shutdown() {
+        stopSources();
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        uploader.stop();
         Status.uploadWarning = "";
         uploadAlertShown = false;
         NotificationManager nm = getSystemService(NotificationManager.class);
