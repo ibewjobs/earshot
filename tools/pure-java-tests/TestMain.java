@@ -232,13 +232,15 @@ public class TestMain {
 
     static void testCommandCapture() {
         String s = capture(new CommandCapture(0.5f), new double[][]{{10, -55, 0}, {1, -20, 0}, {3, -20, 0.9}, {6, -55, 0}});
-        check(s.equals("STARTED@11 ENDED@16"), "request ends 2 s after the last word: " + s);
+        check(s.equals("STARTED@11 ENDED@18"), "request ends 3.5 s after the last word: " + s);
         s = capture(new CommandCapture(0.5f), new double[][]{{10, -55, 0}, {3, -20, 0.9}, {8, -38, 0}});
-        check(s.equals("STARTED@10 ENDED@15"), "wind after the request doesn't keep it open: " + s);
+        check(s.equals("STARTED@10 ENDED@17"), "wind after the request doesn't keep it open: " + s);
         s = capture(new CommandCapture(0.5f), new double[][]{{10, -55, 0}, {3, -20, 0.9}, {3, -20, 0.9}, {5, -55, 0}});
-        check(s.equals("STARTED@10 RESTARTED@13 ENDED@18"), "saying it again starts a new request: " + s);
+        check(s.equals("STARTED@10 RESTARTED@13 ENDED@20"), "saying it again starts a new request: " + s);
         s = capture(new CommandCapture(0.5f), new double[][]{{10, -55, 0}, {50, -20, 0.9}});
         check(s.equals("STARTED@10 ENDED@40"), "a request stops at 30 s: " + s);
+        s = capture(new CommandCapture(0.5f), new double[][]{{10, -55, 0}, {2, -20, 0.9}, {3, -55, 0}, {2, -20, 0}, {6, -55, 0}});
+        check(s.equals("STARTED@10 ENDED@20"), "a 3 s pause to think doesn't end it: " + s);
         s = capture(new CommandCapture(0.5f), new double[][]{{20, -20, 0.4}});
         check(s.isEmpty(), "a score under the threshold does nothing");
         CommandCapture c = new CommandCapture(2f);
@@ -247,7 +249,7 @@ public class TestMain {
         check(s.equals("ENDED@5") && !c.spoke(), "button without speech gives up after 5 s: " + s);
         c.begin(1_000_000);
         s = capture(c, new double[][]{{3, -55, 0}, {2, -20, 0}, {5, -55, 0}});
-        check(s.equals("ENDED@7") && c.spoke(), "button, a pause to think, then a request: " + s);
+        check(s.equals("ENDED@8") && c.spoke(), "button, a pause to think, then a request: " + s);
     }
 
     static void testDownsampler() {

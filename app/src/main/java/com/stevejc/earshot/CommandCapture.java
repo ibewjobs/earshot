@@ -11,7 +11,7 @@ public final class CommandCapture {
     public enum Event { NONE, STARTED, ENDED, RESTARTED }
 
     static final long LEAD_MS = 2500;           // keeps "Hey Jarvis" itself, for the server to check
-    static final long PAUSE_MS = 2000;          // this much quiet ends the request
+    static final long PAUSE_MS = 3500;          // this much quiet ends the request; 2 s cut people off mid-thought
     static final long PATIENCE_MS = 5000;       // time to begin talking
     static final long MAX_MS = 30_000;
     static final long AGAIN_MS = 1500;          // the phrase can't be repeated sooner than this
